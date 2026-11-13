@@ -37,6 +37,10 @@ the OCS surface `/ocs/v2.php/apps/deck/api/v1.1/...`:
 
 - Board/scoped card routes: `boards/{boardId}/stacks/{stackId}/cards[/{cardId}]`,
   plus `/reorder` (PUT, body `{"stackId":N,"order":N}`) for moving between stacks.
+- `reorder` takes the **destination** stack in the URL path; a URL holding the
+  source stack returns 200 and is a silent no-op (body `stackId` is ignored).
+  `move` therefore uses the destination in the path and re-reads the card,
+  exiting non-zero if it is not actually in the target stack.
 - `done`/`undone` are NOT accepted by REST card PUT (400); use the web route
   `PUT /index.php/apps/deck/cards/{cardId}/done|undone`, which stamps an ISO
   completion date (this is what the Deck UI calls). Completing a card can

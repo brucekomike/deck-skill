@@ -205,7 +205,8 @@ resolve_board() { # name-or-id -> numeric id
   echo "$id"
 }
 
-resolve_stack() { # board-id stack-name -> numeric stack id
+resolve_stack() { # board-id stack-name-or-id -> numeric stack id
+  if [[ "$2" =~ ^[0-9]+$ ]]; then echo "$2"; return; fi
   local id
   id=$(stacks_json "$1" | env | jq -r --arg n "$(echo "$2" | tr 'A-Z' 'a-z')" \
         '.[] | select((.title | ascii_downcase) == $n) | .id' | sed -n 1p)
@@ -326,8 +327,12 @@ case "$cmd" in
     if [[ "$src" == "$dst" ]]; then
       echo "card $c already in stack $dst"
     else
-      api PUT "boards/$b/stacks/$src/cards/$c/reorder" \
-        "$(jq -n --argjson s "$dst" --argjson o "$order" '{stackId: $s, order: $o}')" | env >/dev/null
+      # the DESTINATION stack must be the one in the URL; a source-stack URL
+      # returns 200 but is a silent no-op
+      api PUT "boards/$b/stacks/$dst/cards/$c/reorder" \
+        "$(jq -n --argjson s "$dst" --argjson o "$order" '{stackId: $s, order: $o}')" >/dev/null
+      now=$(card_stack_of "$b" "$c")
+      [[ "$now" == "$dst" ]] || { echo "deck: reorder did not take effect (card $c still in stack $now)" >&2; exit 1; }
       echo "moved card $c -> stack $dst"
     fi
     ;;
