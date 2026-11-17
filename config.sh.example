@@ -1,32 +1,58 @@
-# Nextcloud Deck connection settings
-# Copy this file to config.sh and fill in the values. config.sh is git-ignored;
-# keep it mode 600 and never upload it with an agent toolkit.
-# Create a dedicated app password in Nextcloud: Settings -> Security ->
-# Devices/sessions -> Create new token. Restrict it to the Deck app if the
-# server supports per-app tokens.
+# Nextcloud Deck connection settings — TEMPLATE
 #
-# Config files are searched in this order, first hit wins: $DECK_CONFIG,
-# ./config.sh, ~/.config/deck-skill/config.sh. Values exported in the real
+# Preferred location: <workspace-root>/.config/.deck-skill.sh
+#   One .config/ dir per workspace, one dot-file per skill, so a workspace selects
+#   itself by being the directory you are in. The shared loader walks up from $PWD
+#   to find it; the workspace root is derived from that path, never restated.
+#
+#   mkdir -p ~/Workspace/my-project/.config
+#   cp config.sh.example ~/Workspace/my-project/.config/.deck-skill.sh
+#   chmod 600 ~/Workspace/my-project/.config/.deck-skill.sh
+#
+# A workspace root is normally NOT a git worktree, so .config/ sits above every
+# repo and is committed nowhere. Keep it mode 600 — it holds app passwords. If a
+# root IS a repo, gitignore .config/ rather than letting a token reach a remote.
+#
+# Search order, first hit wins: $DECK_CONFIG → nearest .config/.deck-skill.sh above
+# $PWD → ./config.sh → ~/.config/deck-skill/config.sh. Values exported in the real
 # environment override whatever the found file sets.
+#
+# Requires the shared loader ~/.config/skill-config/loader.sh (from a bk-skills
+# bundle). Without it deck.sh exits 3 and tells you how to install one.
+#
+# Create a dedicated app password in Nextcloud: Settings → Security →
+# Devices/sessions → Create new token. Restrict it to Deck if the server supports
+# per-app tokens.
 
-# Single/default site
-export DECK_URL="https://cloud.example.com"   # no trailing slash needed
-export DECK_USER="your-username"
-export DECK_TOKEN="app-password-token"
+# --- one array per site -------------------------------------------------------
+# Slots: 0 url · 1 username · 2 app-password · 3 proxy (optional).
+# An absent slot or the literal `nil` means OFF / not set, so a site without a
+# proxy is three entries — no trailing empty string needed.
+# Site names become the variable suffix: letters, digits, underscores only.
 
-# Multiple sites: set DECK_SITE to one profile name (case-insensitive), either
-# in this file or per command: DECK_SITE=work bash deck.sh boards
-# Profile names must contain only letters, numbers, and underscores.
-# Run 'deck.sh sites' to list the profiles that are configured.
-# export DECK_SITE="work"
-# export DECK_SITE_WORK_URL="https://cloud.example.com"
-# export DECK_SITE_WORK_USER="your-username"
-# export DECK_SITE_WORK_TOKEN="app-password-token"
-# export DECK_SITE_HOME_URL="https://nextcloud.example.org"
-# export DECK_SITE_HOME_USER="your-username"
-# export DECK_SITE_HOME_TOKEN="app-password-token"
-# A profile can carry its own proxy; otherwise the global DECK_PROXY applies.
-# export DECK_SITE_HOME_PROXY="http://127.0.0.1:7890"
+DECK_WORK=("https://cloud.example.com" "your-username" "app-password-token")
+DECK_HOME=("https://nextcloud.example.org" "your-username" "app-password-token" "http://127.0.0.1:7890")
 
-# Optional: proxy for slow networks (applies to all requests)
-# export DECK_PROXY="http://127.0.0.1:7890"
+# Select one, here or per command:  DECK_SITE=home bash deck.sh boards
+# With no DECK_SITE the plain DECK_URL/DECK_USER/DECK_TOKEN below are used.
+#DECK_SITE="work"
+
+# Run 'deck.sh sites' to list every configured site. It reports whether a token is
+# set and never prints one.
+
+# --- default site (optional) --------------------------------------------------
+# Used when DECK_SITE is unset or "default".
+#DECK_URL="https://cloud.example.com"
+#DECK_USER="your-username"
+#DECK_TOKEN="app-password-token"
+
+# Global proxy, applied when the selected site has none of its own.
+#DECK_PROXY="http://127.0.0.1:7890"
+
+# --- legacy form: still loads, no migration required --------------------------
+# The flat per-site variables are read exactly as before, so an existing config
+# keeps working. Prefer the arrays above for new sites: one line instead of three.
+#DECK_SITE_WORK_URL="https://cloud.example.com"
+#DECK_SITE_WORK_USER="your-username"
+#DECK_SITE_WORK_TOKEN="app-password-token"
+#DECK_SITE_WORK_PROXY="http://127.0.0.1:7890"

@@ -55,6 +55,27 @@
 # DECK_URL/DECK_USER/DECK_TOKEN. See "deck.sh sites" for what is configured.
 set -euo pipefail
 
+# The shared loader owns config discovery and profile expansion, so every skill
+# answers "which workspace / which site?" the same way. It is required: without it
+# there is no resolver, and guessing a config path is worse than failing.
+_DECK_LOADER="${SKILL_CONFIG_LOADER:-${HOME}/.config/skill-config/loader.sh}"
+if [[ ! -f "$_DECK_LOADER" ]]; then
+  cat >&2 <<EOF
+deck: shared config loader not found at $_DECK_LOADER
+
+  Install a bk-skills bundle, which carries the loader and every skill at once:
+    gh release download --repo brucekomike/bk-skills --pattern '*.tar.gz'
+    # then, from a bk-skills checkout:
+    bash scripts/install-bundle.sh ./bk-skills-*.tar.gz
+    # or: bash scripts/install-bundle.sh --latest
+
+  Override the location with SKILL_CONFIG_LOADER=/path/to/loader.sh
+EOF
+  exit 3
+fi
+# shellcheck disable=SC1090
+source "$_DECK_LOADER"
+
 # Capture the real environment before sourcing, so exported values always win
 # over the config file (same resolution order as mw-skills' lib.sh).
 _DECK_ENV_URL="${DECK_URL:-}"
@@ -62,15 +83,10 @@ _DECK_ENV_USER="${DECK_USER:-}"
 _DECK_ENV_TOKEN="${DECK_TOKEN:-}"
 _DECK_ENV_SITE="${DECK_SITE:-}"
 _DECK_ENV_PROXY="${DECK_PROXY:-}"
-_DECK_CONFIG="${DECK_CONFIG:-}"
-if [[ -z "$_DECK_CONFIG" ]]; then
-  for _candidate in "${PWD}/config.sh" "${HOME}/.config/deck-skill/config.sh"; do
-    if [[ -f "$_candidate" ]]; then
-      _DECK_CONFIG="$_candidate"
-      break
-    fi
-  done
-fi
+
+# $DECK_CONFIG -> nearest <workspace>/.config/.deck-skill.sh above $PWD ->
+# ./config.sh -> ~/.config/deck-skill/config.sh. Legacy flat profiles still load.
+_DECK_CONFIG="$(skillconf_find DECK || true)"
 if [[ -n "$_DECK_CONFIG" && -f "$_DECK_CONFIG" ]]; then
   # shellcheck disable=SC1090
   source "$_DECK_CONFIG"
@@ -81,7 +97,6 @@ if [[ ! "$DECK_SITE" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
   echo "deck: invalid DECK_SITE: $DECK_SITE (letters, digits, underscores)" >&2
   exit 1
 fi
-_DECK_SITE_KEY="${DECK_SITE^^}"
 
 # Snapshot the plain (default-site) settings before a profile can replace them,
 # so `deck.sh sites` can report both.
@@ -89,23 +104,15 @@ _DECK_DEFAULT_URL="${_DECK_ENV_URL:-${DECK_URL:-}}"
 _DECK_DEFAULT_USER="${_DECK_ENV_USER:-${DECK_USER:-}}"
 _DECK_DEFAULT_TOKEN="${_DECK_ENV_TOKEN:-${DECK_TOKEN:-}}"
 
-if [[ "$_DECK_SITE_KEY" != "DEFAULT" ]]; then
-  _DECK_PROFILE_URL="$(eval "printf '%s' \"\${DECK_SITE_${_DECK_SITE_KEY}_URL:-}\"")"
-  _DECK_PROFILE_USER="$(eval "printf '%s' \"\${DECK_SITE_${_DECK_SITE_KEY}_USER:-}\"")"
-  _DECK_PROFILE_TOKEN="$(eval "printf '%s' \"\${DECK_SITE_${_DECK_SITE_KEY}_TOKEN:-}\"")"
-  _DECK_PROFILE_PROXY="$(eval "printf '%s' \"\${DECK_SITE_${_DECK_SITE_KEY}_PROXY:-}\"")"
-  if [[ -z "$_DECK_PROFILE_URL" && -z "$_DECK_ENV_URL" ]]; then
+if [[ "${DECK_SITE^^}" != "DEFAULT" ]]; then
+  # skillconf_apply reads DECK_<SITE>=(url username secret [proxy]) or the legacy
+  # DECK_SITE_<SITE>_URL/USER/TOKEN, and treats an absent slot or `nil` as unset.
+  # It returns non-zero for an unknown site; an explicit DECK_URL in the real
+  # environment still wins, which is how the old code behaved.
+  if ! skillconf_apply DECK "$DECK_SITE" && [[ -z "$_DECK_ENV_URL" ]]; then
     echo "deck: unknown site profile: $DECK_SITE" >&2
-    echo "deck: define DECK_SITE_${_DECK_SITE_KEY}_URL/USER/TOKEN, or run 'deck.sh sites'" >&2
+    echo "deck: define DECK_${DECK_SITE^^}=(\"<url>\" \"<username>\" \"<app-password>\" [proxy|nil]), or run 'deck.sh sites'" >&2
     exit 1
-  fi
-  if [[ -n "$_DECK_PROFILE_URL" ]]; then
-    DECK_URL="$_DECK_PROFILE_URL"
-    DECK_USER="$_DECK_PROFILE_USER"
-    DECK_TOKEN="$_DECK_PROFILE_TOKEN"
-    if [[ -n "$_DECK_PROFILE_PROXY" ]]; then
-      DECK_PROXY="$_DECK_PROFILE_PROXY"
-    fi
   fi
 fi
 
@@ -122,7 +129,7 @@ if [[ "${1:-boards}" != "sites" ]]; then
   [[ -n "$DECK_TOKEN" ]] || _missing+=(DECK_TOKEN)
   if [[ "${#_missing[@]}" -gt 0 ]]; then
     echo "deck: site '$DECK_SITE' is missing ${_missing[*]}" >&2
-    echo "deck: searched \$DECK_CONFIG, ./config.sh, ~/.config/deck-skill/config.sh (found: ${_DECK_CONFIG:-none})" >&2
+    echo "deck: searched \$DECK_CONFIG, <workspace>/.config/.deck-skill.sh, ./config.sh, ~/.config/deck-skill/config.sh (found: ${_DECK_CONFIG:-none})" >&2
     echo "deck: copy config.sh.example to fill these in, or run 'deck.sh sites'" >&2
     exit 1
   fi
@@ -157,14 +164,21 @@ ocs() { # ocs <METHOD> <path> [json-data]
 # unwrap {data: ...} envelopes where present
 env() { jq '(.data? // .)'; }
 
-# List the default site plus every DECK_SITE_<NAME>_* profile found in the
-# config. Reports whether a token is set; never prints one.
+# List the default site plus every configured profile, in either format: the
+# DECK_<SITE>=(...) arrays and the legacy DECK_SITE_<NAME>_* variables, so an
+# un-migrated config still lists everything it defines. Reports whether a token
+# is set; never prints one.
 list-sites() {
-  local names=("default") key nm url user tok set_or_missing selected
+  local nm key url user tok set_or_missing selected row
+  local -a names=("default")
+  local -A seen=()
+
+  while read -r nm; do
+    [[ -n "$nm" && -z "${seen[$nm]:-}" ]] && { names+=("$nm"); seen[$nm]=1; }
+  done < <(skillconf_listsites DECK)
   while read -r key; do
-    nm="${key#DECK_SITE_}"
-    nm="${nm%_URL}"
-    names+=("${nm,,}")
+    nm="${key#DECK_SITE_}"; nm="${nm%_URL}"; nm="${nm,,}"
+    [[ -n "$nm" && -z "${seen[$nm]:-}" ]] && { names+=("$nm"); seen[$nm]=1; }
   done < <(compgen -v 'DECK_SITE_' | grep -E '_URL$' | sort -u)
 
   echo "deck: config ${_DECK_CONFIG:-none found}; selected site: $DECK_SITE" >&2
@@ -174,21 +188,19 @@ list-sites() {
       url="$_DECK_DEFAULT_URL"
       user="$_DECK_DEFAULT_USER"
       tok="$_DECK_DEFAULT_TOKEN"
+      [[ -n "$tok" ]] && tok="set" || tok="missing"
     else
-      key="${nm^^}"
-      url="$(eval "printf '%s' \"\${DECK_SITE_${key}_URL:-}\"")"
-      user="$(eval "printf '%s' \"\${DECK_SITE_${key}_USER:-}\"")"
-      tok="$(eval "printf '%s' \"\${DECK_SITE_${key}_TOKEN:-}\"")"
+      # Resolve in a subshell: listing must not disturb the selected site's
+      # variables, and the loader handles both formats identically.
+      row="$( skillconf_apply DECK "$nm" >/dev/null 2>&1 \
+              && printf '%s\t%s\t%s' "${DECK_URL:-}" "${DECK_USER:-}" \
+                   "$( [[ -n "${DECK_TOKEN:-}" ]] && echo set || echo missing )" )" \
+        || row=$'\t\tmissing'
+      IFS=$'\t' read -r url user tok <<<"$row"
     fi
     selected=""
-    if [[ "$nm" == "$DECK_SITE" ]]; then
-      selected="yes"
-    fi
-    if [[ -n "$tok" ]]; then
-      set_or_missing="set"
-    else
-      set_or_missing="missing"
-    fi
+    [[ "$nm" == "$DECK_SITE" ]] && selected="yes"
+    set_or_missing="$tok"
     printf '%-10s  %-42s  %-14s  %-8s  %s\n' "$nm" "${url:--}" "${user:--}" \
       "$set_or_missing" "$selected"
   done

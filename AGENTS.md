@@ -8,9 +8,9 @@ kanban boards. The canonical skill directory is `.agents/skills/deck/`;
 
 - Bash 4 or newer, `curl`, and `jq`
 - Network access to the Nextcloud server
-- `DECK_URL` / `DECK_USER` / `DECK_TOKEN`, or a `DECK_SITE_<NAME>_*` profile
-  selected with `DECK_SITE`, in `$DECK_CONFIG`, `./config.sh`, or
-  `~/.config/deck-skill/config.sh`. Exported environment values override the
+- `DECK_URL` / `DECK_USER` / `DECK_TOKEN`, or one `DECK_<NAME>=(url username secret [proxy])`
+  array per site selected with `DECK_SITE` (legacy `DECK_SITE_<NAME>_*` still loads),
+  resolved by the shared skill-config loader from `$DECK_CONFIG` → nearest `<workspace-root>/.config/.deck-skill.sh` above `$PWD` → `./config.sh` → `~/.config/deck-skill/config.sh`. Exported environment values override the
   config file. `deck.sh sites` lists what is configured.
 
 Use the bundled script; it resolves configuration and API paths itself. Do not

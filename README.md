@@ -35,7 +35,7 @@ mode 600 — never in the repo, a skill file, or a prompt.
 
 ### Multiple Nextcloud servers
 
-Define one `DECK_SITE_<NAME>_URL/USER/TOKEN` profile per server and select it
+Define one array per server — `DECK_<NAME>=("<url>" "<user>" "<app-password>" [proxy|nil])` — and select it
 with `DECK_SITE`, either in the config file or per command:
 
 ```bash
@@ -45,15 +45,14 @@ DECK_SITE=home deck.sh boards
 
 `DECK_SITE` defaults to `default`, which is the plain
 `DECK_URL`/`DECK_USER`/`DECK_TOKEN`. Config comes from the first file found
-among `$DECK_CONFIG`, `./config.sh`, and
-`~/.config/deck-skill/config.sh`; anything exported in the real environment
+among `$DECK_CONFIG` → nearest `<workspace-root>/.config/.deck-skill.sh` above `$PWD` → `./config.sh` → `~/.config/deck-skill/config.sh`; anything exported in the real environment
 overrides that file, so a one-off target needs no config at all:
 
 ```bash
 DECK_URL=https://cloud.example.com DECK_USER=me DECK_TOKEN=app-password deck.sh boards
 ```
 
-A profile may set its own `DECK_SITE_<NAME>_PROXY`; otherwise the global
+A site may carry its own proxy in slot 3 (`nil` or absent = off); otherwise the global
 `DECK_PROXY` applies.
 
 ## Requirements

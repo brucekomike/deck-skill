@@ -14,17 +14,30 @@ current working directory.
 bash <skill-directory>/scripts/deck.sh <command> [args...]
 ```
 
-Configuration is resolved by the script itself: the first file found among
-`$DECK_CONFIG`, `./config.sh`, and `~/.config/deck-skill/config.sh`. Anything
-exported in the real environment overrides that file. Each site needs
-`DECK_URL`, `DECK_USER`, and a `DECK_TOKEN` app password; `DECK_PROXY` is
-optional.
+Configuration is resolved through the shared skill-config loader
+(`~/.config/skill-config/loader.sh`, from a [bk-skills](https://github.com/brucekomike/bk-skills)
+bundle). Without it the script exits `3` with an install note rather than guessing.
+The first file found wins: `$DECK_CONFIG` → nearest
+`<workspace-root>/.config/.deck-skill.sh` above `$PWD` → `./config.sh` →
+`~/.config/deck-skill/config.sh`. Anything exported in the real environment
+overrides that file. A site needs a url, a username and a `DECK_TOKEN` app
+password; a proxy is optional.
 
 ## Choosing a server
 
 `DECK_SITE` selects among multiple Nextcloud servers. It defaults to `default`,
-which is the plain `DECK_URL`/`DECK_USER`/`DECK_TOKEN`; other profiles are
-defined as `DECK_SITE_<NAME>_URL/USER/TOKEN` (optional `_PROXY`).
+which is the plain `DECK_URL`/`DECK_USER`/`DECK_TOKEN`. Other sites are **one array
+each**, so nothing is retyped per field:
+
+```bash
+DECK_WORK=("https://cloud.example.com" "user" "app-password")
+DECK_HOME=("https://nextcloud.example.org" "user" "app-password" "http://127.0.0.1:7890")
+#   slot 0 url · 1 username · 2 app-password · 3 proxy (optional)
+#   an absent slot or the literal `nil` means off / not set
+```
+
+The legacy `DECK_SITE_<NAME>_URL/USER/TOKEN` (optional `_PROXY`) form still loads
+unchanged, so an existing config needs no migration.
 
 ```bash
 bash <skill-directory>/scripts/deck.sh sites        # list profiles; tokens never shown
